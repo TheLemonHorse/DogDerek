@@ -42,6 +42,34 @@ void main() {
             // Fetch our alpha mask for this pixel.
             float a = texture(atlas_grayscale, in_data.tex_coord).r;
 
+            // Experimental glyph scanlines.
+            // Raster spacing scales with terminal cell height.
+            float scale = cell_size.y / 24.0;
+            float period = glyph_scanline_period * scale;
+
+            // Position within the repeating raster cycle.
+            float phase = fract(gl_FragCoord.y / period);
+
+            // Continuous CRT-style wave.
+            float raster = 0.5 - 0.5 * cos(phase * 6.28318530718);
+
+            // Very small raster periods cannot be represented cleanly on the
+            // pixel grid. Fade the effect in as enough pixels become available.
+            float sampling_quality = smoothstep(2.0, 4.0, period);
+
+            float effective_strength = mix(
+                1.0,
+                glyph_scanline_strength,
+                sampling_quality
+            );
+
+            float scan_line = mix(
+                effective_strength,
+                1.0,
+                raster
+            );
+
+            a *= scan_line;
             // Linear blending weight correction corrects the alpha value to
             // produce blending results which match gamma-incorrect blending.
             if (use_linear_correction) {

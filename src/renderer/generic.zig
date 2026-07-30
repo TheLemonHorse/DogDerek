@@ -28,6 +28,7 @@ const Terminal = terminal.Terminal;
 const Health = renderer.Health;
 const compat_file = @import("../lib/compat/file.zig");
 const global = @import("../global.zig");
+const effects = @import("effects.zig");
 
 const getConstraint = @import("../font/nerd_font_attributes.zig").getConstraint;
 
@@ -437,6 +438,10 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
 
         /// State relevant to our custom shaders if we have any.
         const CustomShaderState = struct {
+            /// Untouched terminal image for custom shaders that need access
+            /// to the original pre-effect frame.
+            source_texture: Texture,
+
             /// When we have a custom shader state, we maintain a front
             /// and back texture which we use as a swap chain to render
             /// between when multiple custom shaders are defined.
@@ -451,9 +456,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             /// explicit sampler.
             ///
             /// Samplers are immutable and describe sampling properties so
-            /// we can share the sampler across front/back textures (although
-            /// we only need it for the source texture at a time, we don't
-            /// need to "swap" it).
+            /// we can share the sampler across all custom shader textures.
             sampler: Sampler,
 
             uniforms: UniformBuffer,
@@ -467,11 +470,22 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
 
             pub fn init(api: GraphicsAPI) !CustomShaderState {
                 // Create a GPU buffer to hold our uniforms.
-                var uniforms = try UniformBuffer.init(api.uniformBufferOptions(), 1);
+                var uniforms = try UniformBuffer.init(
+                    api.uniformBufferOptions(),
+                    1,
+                );
                 errdefer uniforms.deinit();
 
-                // Initialize the front and back textures at 1x1 px, this
-                // is slightly wasteful but it's only done once so whatever.
+                // Initialize the source/front/back textures at 1x1 px.
+                // They will be resized to the actual surface size later.
+                const source_texture = try Texture.init(
+                    api.textureOptions(),
+                    1,
+                    1,
+                    null,
+                );
+                errdefer source_texture.deinit();
+
                 const front_texture = try Texture.init(
                     api.textureOptions(),
                     1,
@@ -479,6 +493,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     null,
                 );
                 errdefer front_texture.deinit();
+
                 const back_texture = try Texture.init(
                     api.textureOptions(),
                     1,
@@ -491,6 +506,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 errdefer sampler.deinit();
 
                 return .{
+                    .source_texture = source_texture,
                     .front_texture = front_texture,
                     .back_texture = back_texture,
                     .sampler = sampler,
@@ -499,6 +515,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             }
 
             pub fn deinit(self: *CustomShaderState) void {
+                self.source_texture.deinit();
                 self.front_texture.deinit();
                 self.back_texture.deinit();
                 self.sampler.deinit();
@@ -511,6 +528,14 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 width: usize,
                 height: usize,
             ) !void {
+                const source_texture = try Texture.init(
+                    api.textureOptions(),
+                    @intCast(width),
+                    @intCast(height),
+                    null,
+                );
+                errdefer source_texture.deinit();
+
                 const front_texture = try Texture.init(
                     api.textureOptions(),
                     @intCast(width),
@@ -518,6 +543,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     null,
                 );
                 errdefer front_texture.deinit();
+
                 const back_texture = try Texture.init(
                     api.textureOptions(),
                     @intCast(width),
@@ -526,9 +552,11 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 );
                 errdefer back_texture.deinit();
 
+                self.source_texture.deinit();
                 self.front_texture.deinit();
                 self.back_texture.deinit();
 
+                self.source_texture = source_texture;
                 self.front_texture = front_texture;
                 self.back_texture = back_texture;
             }
@@ -561,6 +589,8 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             bold_color: ?terminal.Style.BoldColor,
             faint_opacity: u8,
             min_contrast: f32,
+            glyph_scanline_period: f32,
+            glyph_scanline_strength: f32,
             padding_color: configpkg.WindowPaddingColor,
             custom_shaders: configpkg.RepeatablePath,
             bg_image: ?configpkg.Path,
@@ -627,6 +657,8 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     .faint_opacity = @intFromFloat(@ceil(config.@"faint-opacity" * 255)),
 
                     .min_contrast = @floatCast(config.@"minimum-contrast"),
+                    .glyph_scanline_period = config.@"effect-glyph-scanline-period",
+                    .glyph_scanline_strength = config.@"effect-glyph-scanline-strength",
                     .padding_color = config.@"window-padding-color",
 
                     .selection_background = config.@"selection-background",
@@ -727,8 +759,11 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     .screen_size = undefined,
                     .padding_extend = .{},
                     .min_contrast = options.config.min_contrast,
-                    .cursor_pos = .{ std.math.maxInt(u16), std.math.maxInt(u16) },
-                    .cursor_color = undefined,
+
+                    .glyph_scanline_period = options.config.glyph_scanline_period,
+                    .glyph_scanline_strength = options.config.glyph_scanline_strength,
+
+                    .cursor_pos = .{ std.math.maxInt(u16), std.math.maxInt(u16) },                    .cursor_color = undefined,
                     .bg_color = .{
                         options.config.background.r,
                         options.config.background.g,
@@ -1591,7 +1626,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             {
                 var pass = frame_ctx.renderPass(&.{.{
                     .target = if (frame.custom_shader_state) |state|
-                        .{ .texture = state.back_texture }
+                        .{ .texture = state.source_texture }
                     else
                         .{ .target = frame.target },
                     .clear_color = .{ 0.0, 0.0, 0.0, 0.0 },
@@ -1694,30 +1729,65 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 try state.uniforms.sync(&.{self.custom_shader_uniforms});
 
                 for (self.shaders.post_pipelines, 0..) |pipeline, i| {
-                    defer state.swap();
+                    const first = i == 0;
+                    const last = i == self.shaders.post_pipelines.len - 1;
 
-                    var pass = frame_ctx.renderPass(&.{.{
-                        .target = if (i < self.shaders.post_pipelines.len - 1)
-                            .{ .texture = state.front_texture }
+                    // First effect reads the untouched terminal image.
+                    // Later effects read the result of the previous effect.
+                    const input_texture =
+                        if (first)
+                            state.source_texture
                         else
-                            .{ .target = frame.target },
-                        .clear_color = .{ 0.0, 0.0, 0.0, 0.0 },
-                    }});
-                    defer pass.complete();
+                            state.back_texture;
 
-                    pass.step(.{
-                        .pipeline = pipeline,
-                        .uniforms = state.uniforms.buffer,
-                        .textures = &.{state.back_texture},
-                        .samplers = &.{state.sampler},
-                        .draw = .{
-                            .type = .triangle,
-                            .vertex_count = 3,
-                        },
-                    });
+                    // For the final pass, front_texture contains the image from
+                    // immediately before the previous pass. This lets a multi-pass
+                    // effect such as bloom composite its blurred result over the
+                    // sharp image that entered the bloom pair.
+                    const original_texture =
+                        if (last and !first)
+                            state.front_texture
+                        else
+                            state.source_texture;
+
+                    // Keep the render pass in its own scope so pass.complete()
+                    // happens BEFORE we swap the ping-pong textures.
+                    {
+                        var pass = frame_ctx.renderPass(&.{.{
+                            .target = if (!last)
+                                .{ .texture = state.front_texture }
+                            else
+                                .{ .target = frame.target },
+                            .clear_color = .{ 0.0, 0.0, 0.0, 0.0 },
+                        }});
+                        defer pass.complete();
+
+                        pass.step(.{
+                            .pipeline = pipeline,
+                            .uniforms = state.uniforms.buffer,
+                            .textures = &.{
+                                input_texture,
+                                original_texture,
+                            },
+                            .samplers = &.{
+                                state.sampler,
+                                state.sampler,
+                            },
+                            .draw = .{
+                                .type = .triangle,
+                                .vertex_count = 3,
+                            },
+                        });
+                    }
+
+                    // The render pass above is now completely finished.
+                    // Swap only intermediate results; the final pass goes
+                    // directly to the real frame target.
+                    if (!last) {
+                        state.swap();
+                    }
                 }
-            }
-        }
+            }        }
 
         // Callback from the graphics API when a frame is completed.
         pub fn frameCompleted(
@@ -1866,6 +1936,8 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
 
             // Set our new minimum contrast
             self.uniforms.min_contrast = config.min_contrast;
+            self.uniforms.glyph_scanline_period = config.glyph_scanline_period;
+            self.uniforms.glyph_scanline_strength = config.glyph_scanline_strength;
 
             // Set our new color space and blending
             self.uniforms.bools.use_display_p3 = config.colorspace == .@"display-p3";
@@ -3158,7 +3230,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
         ) !void {
             const cell = cell_raws[x];
             const cp = cell.codepoint();
-
             // Render
             const render = try self.font_grid.renderGlyph(
                 self.alloc,
@@ -3190,6 +3261,12 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 return;
             }
 
+            const glyph_effect = effects.applyGlyphEffects(.{
+                .x = @intCast(x),
+                .y = @intCast(y),
+                .codepoint = cp,
+            });
+
             try self.cells.add(self.alloc, .text, .{
                 .atlas = switch (render.presentation) {
                     .emoji => .color,
@@ -3200,10 +3277,20 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 .color = .{ color.r, color.g, color.b, alpha },
                 .glyph_pos = .{ render.glyph.atlas_x, render.glyph.atlas_y },
                 .glyph_size = .{ render.glyph.width, render.glyph.height },
+
                 .bearings = .{
-                    @intCast(render.glyph.offset_x + shaper_cell.x_offset),
-                    @intCast(render.glyph.offset_y + shaper_cell.y_offset),
+                    @intCast(
+                        render.glyph.offset_x +
+                        shaper_cell.x_offset +
+                        glyph_effect.x_offset
+                    ),
+                    @intCast(
+                        render.glyph.offset_y +
+                        shaper_cell.y_offset +
+                        glyph_effect.y_offset
+                    ),
                 },
+
             });
         }
 

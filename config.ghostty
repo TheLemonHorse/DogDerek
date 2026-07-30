@@ -1,0 +1,2 @@
+custom-shader = /home/dad/.config/ghostty/shaders/rainbow.glsl
+custom-shader-animation = always

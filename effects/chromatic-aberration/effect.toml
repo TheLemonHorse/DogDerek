@@ -1,0 +1,13 @@
+id = "chromatic-aberration"
+name = "Chromatic Aberration"
+version = 1
+stage = "screen"
+shader = "shader.glsl"
+
+[[parameter]]
+id = "offset"
+label = "Offset"
+type = "float"
+default = 2.0
+min = 0.0
+max = 12.0

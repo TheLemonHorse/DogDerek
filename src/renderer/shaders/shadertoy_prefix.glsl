@@ -37,9 +37,9 @@ layout(binding = 1, std140) uniform Globals {
 #define CURSORSTYLE_LOCK         4
 
 layout(binding = 0) uniform sampler2D iChannel0;
+layout(binding = 1) uniform sampler2D iChannel1;
 
-// These are unused currently by Ghostty:
-// layout(binding = 1) uniform sampler2D iChannel1;
+// Reserved for later.
 // layout(binding = 2) uniform sampler2D iChannel2;
 // layout(binding = 3) uniform sampler2D iChannel3;
 

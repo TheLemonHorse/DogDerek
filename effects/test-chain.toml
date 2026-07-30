@@ -1,0 +1,30 @@
+[[effect]]
+id = "glyph-scanlines"
+enabled = false
+
+[effect.parameters]
+period = 3.0
+strength = 0.6
+
+[[effect]]
+id = "rainbow-replace"
+enabled = true
+
+[[effect]]
+id = "chromatic-aberration"
+enabled = true
+
+[effect.parameters]
+offset = 2.0
+
+[[effect]]
+id = "crt-bloom"
+enabled = true
+
+[effect.parameters]
+radius = 12.0
+falloff = 0.25
+spread = 4.0
+softness = 0.20
+threshold = 0.15
+intensity = 1.0

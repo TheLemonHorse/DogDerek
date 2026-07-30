@@ -774,6 +774,13 @@ foreground: Color = .{ .r = 0xFF, .g = 0xFF, .b = 0xFF },
 /// This value does not apply to Emoji or images.
 @"minimum-contrast": f64 = 1,
 
+/// Experimental glyph scanline period.
+@"effect-glyph-scanline-period": f32 = 3.0,
+
+/// Experimental glyph scanline strength.
+/// 1.0 means disabled unless explicitly enabled by the effect runner.
+@"effect-glyph-scanline-strength": f32 = 1.0,
+
 /// Color palette for the 256 color form that many terminal applications use.
 /// The syntax of this configuration is `N=COLOR` where `N` is 0 to 255 (for
 /// the 256 colors in the terminal color table) and `COLOR` is a typical RGB

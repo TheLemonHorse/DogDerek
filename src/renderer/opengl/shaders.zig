@@ -181,6 +181,11 @@ pub const Uniforms = extern struct {
     /// according to the WCAG 2.0 spec.
     min_contrast: f32 align(4),
 
+    /// Glyph scanline effect parameters.
+    glyph_scanline_period: f32 align(4),
+    glyph_scanline_strength: f32 align(4),
+
+    /// The cursor position and color.
     /// The cursor position and color.
     cursor_pos: [2]u16 align(4),
     cursor_color: [4]u8 align(4),

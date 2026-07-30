@@ -35,7 +35,6 @@ out CellTextVertexOut {
     flat vec4 bg_color;
     vec2 tex_coord;
 } out_data;
-
 layout(binding = 1, std430) readonly buffer bg_cells {
     uint bg_colors[];
 };

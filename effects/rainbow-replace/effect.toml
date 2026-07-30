@@ -1,0 +1,22 @@
+id = "rainbow-replace"
+name = "Rainbow Replace"
+version = 1
+stage = "screen"
+
+shader = "shader.glsl"
+
+[[parameter]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 0.25
+min = 0.0
+max = 5.0
+
+[[parameter]]
+id = "frequency"
+label = "Frequency"
+type = "float"
+default = 20.0
+min = 0.0
+max = 100.0
